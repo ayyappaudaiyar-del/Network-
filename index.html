@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Niva Bupa Network Hospital List</title>
+    
+    <link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/jquery.dataTables.min.css">
+    <link rel="stylesheet" href="https://cdn.datatables.net/buttons/2.4.1/css/buttons.dataTables.min.css">
+    
+    <style>
+        body { font-family: 'Segoe UI', Arial, sans-serif; background-color: #f4f7fa; margin: 0; padding: 10px; }
+        .container { width: 100%; max-width: 900px; margin: auto; background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); box-sizing: border-box; }
+        
+        .header-area { text-align: center; margin-bottom: 20px; border-bottom: 3px solid #ef4123; padding-bottom: 10px; }
+        h2 { color: #003087; margin: 0; font-size: 1.6rem; }
+        .subtitle { color: #ef4123; font-weight: bold; font-size: 0.9rem; margin-top: 5px; }
+        
+        #status { text-align: center; font-size: 13px; padding: 12px; margin-bottom: 15px; border-radius: 8px; font-weight: bold; }
+        
+        /* Drag and Drop Zone */
+        .upload-box { border: 2px dashed #003087; padding: 30px; text-align: center; border-radius: 10px; background: #f9fbff; margin-bottom: 20px; cursor: pointer; }
+        .upload-box:hover { background: #edf2ff; }
+
+        /* Form */
+        .search-panel { background: #fdfdfd; border: 1px solid #003087; padding: 20px; border-radius: 10px; margin-bottom: 25px; display:none; }
+        .form-group { margin-bottom: 15px; }
+        .form-group label { display: block; font-weight: 600; margin-bottom: 8px; font-size: 14px; color: #003087; }
+        select, input { width: 100%; padding: 12px; border: 1px solid #ccc; border-radius: 6px; font-size: 16px; box-sizing: border-box; }
+        
+        .dt-button.buttons-pdf { 
+            background: #ef4123 !important; color: white !important; width: 100% !important; 
+            font-weight: bold; padding: 15px !important; border-radius: 6px !important; 
+            margin-top: 10px !important; border: none !important; cursor: pointer;
+        }
+
+        .table-wrapper { overflow-x: auto; margin-top: 10px; display:none; }
+        table.dataTable { font-size: 12px; width: 100% !important; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header-area">
+        <h2>Niva Bupa</h2>
+        <div class="subtitle">Network Hospital List Portal</div>
+    </div>
+    
+    <div id="status" style="background: #fff3cd; color: #856404;">⌛ Initializing Database...</div>
+
+    <div id="uploadArea" class="upload-box" onclick="document.getElementById('fileInput').click()">
+        <p style="margin:0; font-weight:bold; color:#003087;">Click or Drag Excel File Here</p>
+        <p style="font-size:12px; color:#666;">(Use this if the auto-load fails)</p>
+        <input type="file" id="fileInput" accept=".xlsx" style="display:none">
+    </div>
+    
+    <div id="searchInterface">
+        <div class="search-panel" id="mainPanel">
+            <div class="form-group">
+                <label>📋 Select Network Category (Tab)</label>
+                <select id="sheetSelector"></select>
+            </div>
+            <div class="form-group">
+                <label>📍 State</label>
+                <select id="stateSelect"><option value="">-- All States --</option></select>
+            </div>
+            <div class="form-group">
+                <label>🏙️ City</label>
+                <select id="citySelect"><option value="">-- All Cities --</option></select>
+            </div>
+            <div class="form-group">
+                <label>🔢 Pincode</label>
+                <input type="text" id="pinInput" placeholder="Search by Pincode">
+            </div>
+        </div>
+
+        <div class="table-wrapper" id="tableWrap">
+            <table id="networkTable" class="display cell-border nowrap" style="width:100%">
+                <thead><tr id="tableHead"></tr></thead>
+                <tbody id="tableBody"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script src="https://code.jquery.com/jquery-3.7.0.js"></script>
+<script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.datatables.net/buttons/2.4.1/js/dataTables.buttons.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.1.53/pdfmake.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.1.53/vfs_fonts.js"></script>
+<script src="https://cdn.datatables.net/buttons/2.4.1/js/buttons.html5.min.js"></script>
+
+<script>
+    let dTable;
+    let workbook;
+    const driveUrl = "https://docs.google.com/spreadsheets/d/1S9rWKu51XTTr_L_9P_9vPqANloX2QQC6/export?format=xlsx";
+
+    // 1. Try Auto-Load
+    window.onload = function() {
+        fetch(driveUrl)
+            .then(res => res.arrayBuffer())
+            .then(data => handleFile(data, "✅ Connected to Google Drive"))
+            .catch(err => {
+                document.getElementById('status').innerText = "⚠️ Browser Security blocked Auto-Load. Please select file manually below:";
+                document.getElementById('status').style.background = "#f8d7da";
+                document.getElementById('status').style.color = "#721c24";
+            });
+    };
+
+    // 2. Handle Manual Upload
+    document.getElementById('fileInput').addEventListener('change', function(e) {
+        const reader = new FileReader();
+        reader.onload = (evt) => handleFile(evt.target.result, "✅ File Loaded Successfully");
+        reader.readAsArrayBuffer(e.target.files[0]);
+    });
+
+    function handleFile(buffer, msg) {
+        workbook = XLSX.read(new Uint8Array(buffer), {type: 'array'});
+        const selector = document.getElementById('sheetSelector');
+        selector.innerHTML = "";
+        workbook.SheetNames.forEach(name => selector.append(new Option(name, name)));
+        
+        loadSheet(workbook.SheetNames[0]);
+        
+        document.getElementById('status').innerText = msg;
+        document.getElementById('status').style.background = "#d4edda";
+        document.getElementById('status').style.color = "#155724";
+        document.getElementById('uploadArea').style.display = 'none';
+        document.getElementById('mainPanel').style.display = 'block';
+        document.getElementById('tableWrap').style.display = 'block';
+    }
+
+    document.getElementById('sheetSelector').addEventListener('change', function() { loadSheet(this.value); });
+
+    function loadSheet(name) {
+        const sheet = workbook.Sheets[name];
+        const rawData = XLSX.utils.sheet_to_json(sheet, {header: 1});
+        if (rawData.length > 0) renderTable(rawData);
+    }
+
+    function renderTable(data) {
+        const headers = data[0].map(h => h ? h.toString().trim() : "");
+        const rows = data.slice(1).filter(r => r.length > 0);
+        const customerCols = ["Provider Name", "Hospital Name", "Address", "City", "State", "Pin Code", "Pincode"];
+
+        if ($.fn.DataTable.isDataTable('#networkTable')) dTable.destroy();
+        $('#tableHead').html(headers.map(h => `<th>${h}</th>`).join(''));
+        $('#tableBody').html(rows.map(r => `<tr>${headers.map((_, i) => `<td>${r[i] || ''}</td>`).join('')}</tr>`).join(''));
+
+        let exportIndices = [];
+        headers.forEach((h, i) => { if (customerCols.some(c => h.toLowerCase().includes(c.toLowerCase()))) exportIndices.push(i); });
+        let pinIdx = headers.findIndex(h => h.toLowerCase().includes('pin'));
+
+        dTable = $('#networkTable').DataTable({
+            dom: 'Brtip',
+            pageLength: 10,
+            order: pinIdx !== -1 ? [[pinIdx, 'asc']] : [],
+            buttons: [{
+                extend: 'pdfHtml5',
+                text: '📥 DOWNLOAD CUSTOMER PDF',
+                orientation: 'landscape',
+                exportOptions: { columns: exportIndices, modifier: { order: 'current' } },
+                customize: function(doc) {
+                    const body = doc.content[1].table.body;
+                    body[0].unshift({ text: 'S.No', style: 'tableHeader' });
+                    for (let i = 1; i < body.length; i++) body[i].unshift(i.toString());
+                    doc.content[1].table.widths = ['auto', ...Array(body[0].length - 1).fill('*')];
+                    doc.styles.tableHeader = { fillColor: '#003087', color: 'white', bold: true, alignment: 'center' };
+                    doc.defaultStyle.fontSize = 8;
+                }
+            }]
+        });
+
+        let stateIdx = headers.findIndex(h => h.toLowerCase().includes('state'));
+        let cityIdx = headers.findIndex(h => h.toLowerCase().includes('city'));
+        
+        $('#stateSelect').html('<option value="">-- All States --</option>');
+        dTable.column(stateIdx).data().unique().sort().each(d => { if(d) $('#stateSelect').append(new Option(d, d)); });
+
+        $('#stateSelect').off().on('change', function() {
+            dTable.column(stateIdx).search(this.value).draw();
+            $('#citySelect').html('<option value="">-- All Cities --</option>');
+            dTable.column(cityIdx, {search:'applied'}).data().unique().sort().each(d => { if(d) $('#citySelect').append(new Option(d, d)); });
+        });
+        $('#citySelect').off().on('change', function() { dTable.column(cityIdx).search(this.value).draw(); });
+        $('#pinInput').off().on('keyup', function() { dTable.column(pinIdx).search(this.value).draw(); });
+    }
+</script>
+</body>
+</html>
+
